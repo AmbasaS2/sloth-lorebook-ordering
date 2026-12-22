@@ -14,14 +14,17 @@ function setup({ live, persisted, extra = [], discoveryError = false, settingsEr
     const store = live ?? { [legacyKey]: exact(), [currentKey]: exact() };
     const saved = persisted ?? structuredClone(store);
     const listeners = new Map();
-    let saves = 0, reads = 0, discoveries = 0;
+    let saves = 0, reads = 0, discoveries = 0, manifestReads = 0;
     const installed = [
         { name: 'third-party/example-sloth', type: 'local', manifest: { display_name: 'Example (Sloth)', homePage: upstream ? 'https://github.com/' + upstream.ownRepo : 'https://github.com/example/fork' } },
         ...extra,
     ];
     const host = {
         extensionNames: installed.map(x => x.name),
-        getExtensionManifest: name => missingManifest ? null : installed.find(x => x.name === name)?.manifest,
+        getExtensionManifest(name) {
+            manifestReads++;
+            return missingManifest ? null : installed.find(x => x.name === name)?.manifest;
+        },
         getContext: () => ({
             extensionSettings: store,
             eventTypes: { SETTINGS_LOADED: 'loaded', SETTINGS_UPDATED: 'saved' },
@@ -52,6 +55,7 @@ function setup({ live, persisted, extra = [], discoveryError = false, settingsEr
     runInContext(register + '\n' + body[1], context);
     return {
         store, saved, host, sandbox, register,
+        get manifestReads() { return manifestReads; },
         get saves() { return saves; }, get reads() { return reads; }, get discoveries() { return discoveries; },
         async emit(event) {
             const fn = listeners.get(event);
@@ -76,6 +80,7 @@ test('verified existing duplicate is removed, including differently ordered obje
 test('missing legacy and mismatched settings cause no extra requests or save', async () => {
     for (const live of [{[currentKey]:exact()}, {[legacyKey]:exact(),[currentKey]:{...exact(), extra:1}}, {[legacyKey]:exact(),[currentKey]:{...exact(),sequence:['b','a']}}]) {
         const s = setup({live}); await s.emit('loaded'); await s.emit('saved');
+        assert.equal(s.manifestReads, 0);
         assert.deepEqual(s.store,live); assert.equal(s.reads,0); assert.equal(s.discoveries,0); assert.equal(s.saves,0);
     }
 });

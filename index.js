@@ -49,6 +49,9 @@ function registerDuplicateSettingsCleanup(host, legacyKey, currentKey, upstream 
         return keys.length === Object.keys(b).length && keys.every(key => Object.hasOwn(b, key) && same(a[key], b[key]));
     };
     if (!store || !Object.hasOwn(store, legacyKey) || !record(store[legacyKey])) return;
+    const existing = Object.hasOwn(store, currentKey);
+    if (existing && (!record(store[currentKey]) || !same(store[legacyKey], store[currentKey]))) return;
+
     const normalize = value => String(value ?? '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
     const repoId = homepage => {
         try {
@@ -89,8 +92,6 @@ function registerDuplicateSettingsCleanup(host, legacyKey, currentKey, upstream 
             if (!upstreamAbsent(cached, upstream, false)) return;
         } catch { /* use the verified inventory below */ }
     }
-    const existing = Object.hasOwn(store, currentKey);
-    if (existing && (!record(store[currentKey]) || !same(store[legacyKey], store[currentKey]))) return;
 
     const event = existing ? ctx.eventTypes?.SETTINGS_LOADED : ctx.eventTypes?.SETTINGS_UPDATED;
     if (!event || !ctx.eventSource?.once || !ctx.getRequestHeaders || !ctx.saveSettingsDebounced) return;

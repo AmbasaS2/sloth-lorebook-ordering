@@ -1,5 +1,9 @@
 # 📚 Lorebook Ordering - Version History
 
+## 2.2.4-ambasa.45
+
+- Skip the startup extension inventory check when legacy settings differ from the current settings.
+
 ## 2.2.4-ambasa.44
 
 - Read legacy book settings without writing on open; copy them on the first verified settings edit. Load the settings migration module only when needed.

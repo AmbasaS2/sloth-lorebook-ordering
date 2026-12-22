@@ -239,4 +239,4 @@ export function mountSlothDebugPanel(host,log,{getPopup,getLocale,beforeOpen,ico
     return button;
 }
 
-export const slothDebug = createSlothDebugLog("STLO", "2.2.4-ambasa.44");
+export const slothDebug = createSlothDebugLog("STLO", "2.2.4-ambasa.45");
