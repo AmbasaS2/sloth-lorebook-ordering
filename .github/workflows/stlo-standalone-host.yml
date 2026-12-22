@@ -1,0 +1,68 @@
+name: Standalone STLO host regression
+on:
+  push:
+    branches: [main]
+    paths:
+      - '*.js'
+      - '*.mjs'
+      - 'manifest.json'
+      - 'locales/**'
+      - 'ci/**'
+      - '.github/workflows/stlo-standalone-host.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - '*.js'
+      - '*.mjs'
+      - 'manifest.json'
+      - 'locales/**'
+      - 'ci/**'
+      - '.github/workflows/stlo-standalone-host.yml'
+  workflow_dispatch:
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - suite: recommendation
+            cases: recommended
+          - suite: settings
+            cases: settings density
+          - suite: book-budget
+            cases: book-budget
+          - suite: existing
+            cases: group au cancel stop ui report menu direct manager-list
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/checkout@v4
+        with:
+          repository: SillyTavern/SillyTavern
+          ref: 'refs/tags/1.19.1'
+          path: .host-fixture
+          persist-credentials: false
+      - name: Prepare isolated host and browser
+        run: |
+          cd .host-fixture
+          npm ci --omit=dev --no-audit --no-fund
+          npm install --prefix "$RUNNER_TEMP/stlo-browser" --no-audit --no-fund playwright@1.56.1
+          "$RUNNER_TEMP/stlo-browser/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Run standalone group, AU, cancel and settings cases
+        env:
+          STLO_HOST_DIR: ${{ github.workspace }}/.host-fixture
+          STLO_PLAYWRIGHT_MODULE: ${{ runner.temp }}/stlo-browser/node_modules/playwright/index.mjs
+          STLO_HOST_EVIDENCE: ${{ runner.temp }}/stlo-host-evidence
+        run: node ci/stlo-host-regression.mjs ${{ matrix.cases }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: standalone-host-evidence-${{ matrix.suite }}
+          path: ${{ runner.temp }}/stlo-host-evidence
+          retention-days: 7
