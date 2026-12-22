@@ -21,8 +21,8 @@ Paste the URL into SillyTavern's extension installer, install and reload.
     https://github.com/AmbasaS2/sloth-lorebook-ordering
 
 > [!IMPORTANT]
-> This fork uses the same internal identifier as upstream STLO. Back up your settings and replace the original extension; do not run both together.
-> 원본과 내부 식별자가 같습니다. 설정을 백업한 뒤 원본과 교체하고 동시에 실행하지 마세요.
+> Lorebook Ordering (Sloth) uses a separate internal identifier and can be installed alongside the original. Enable lorebook budget and ordering controls in only one extension at a time. If replacing an older installation of this extension, back up your settings, remove only that installation, and reinstall using the URL above.
+> 로어북 예산관리기 (Sloth)는 별도의 내부 식별자를 사용하므로 원작 확장과 함께 설치할 수 있습니다. 로어북 예산 및 순서 제어는 한 번에 한 확장에서만 사용해 주세요. 이 확장의 이전 설치본을 교체할 때는 설정을 백업하고 해당 설치본만 삭제한 뒤 위 주소로 재설치하세요.
 
 Open Lorebook Budget Management from the Extensions menu. Jev recall is optional and sends eligible context to the selected provider; provider limits and charges apply.
 
