@@ -6,7 +6,7 @@
   "js": "index.js",
   "author": "aikohanasaki",
   "license": "AGPL-3.0",
-  "version": "2.2.4-ambasa.43",
+  "version": "2.2.4-ambasa.44",
   "homePage": "https://github.com/AmbasaS2/sloth-lorebook-ordering",
   "description": "Allows properly ordering lorebooks for World Info. Also supports character-specific overrides and micro tweaks to lorebook order for group chats.",
   "generate_interceptor": "sloth_lo_jevInterceptor"

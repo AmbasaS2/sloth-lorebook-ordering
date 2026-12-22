@@ -49,6 +49,46 @@ function registerDuplicateSettingsCleanup(host, legacyKey, currentKey, upstream 
         return keys.length === Object.keys(b).length && keys.every(key => Object.hasOwn(b, key) && same(a[key], b[key]));
     };
     if (!store || !Object.hasOwn(store, legacyKey) || !record(store[legacyKey])) return;
+    const normalize = value => String(value ?? '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+    const repoId = homepage => {
+        try {
+            const url = new URL(homepage);
+            if (url.hostname.toLowerCase() !== 'github.com') return '';
+            return url.pathname.split('/').filter(Boolean).slice(0, 2).join('/').replace(/\.git$/i, '').toLowerCase();
+        } catch { return ''; }
+    };
+    const upstreamAbsent = (entries, spec, requireOwn = true) => {
+        if (!entries) return false;
+        const aliases = spec.aliases.map(normalize);
+        const matches = value => aliases.some(alias => {
+            const text = normalize(value);
+            return text === alias || (alias.length >= 6 && text.includes(alias));
+        });
+        let own = 0;
+        for (const { name, manifest } of entries) {
+            const repo = repoId(manifest.homePage);
+            const folder = name.split('/').pop();
+            if (repo === spec.ownRepo) {
+                // An installation using an old upstream folder name is not
+                // sufficient evidence of separation from the original.
+                if (matches(folder) && normalize(folder) !== normalize(spec.ownRepo.split('/').pop())) return false;
+                own++;
+                continue;
+            }
+            if (matches(folder) || matches(manifest.display_name) || matches(repo.split('/').pop()) ||
+                (spec.upstreamAuthor && normalize(manifest.author).includes(normalize(spec.upstreamAuthor)))) return false;
+        }
+        return !requireOwn || own === 1;
+    };
+
+    // A positive match in the host's loaded inventory is enough to preserve
+    // shared settings. Cached absence is never enough to delete them.
+    if (upstream && Array.isArray(host.extensionNames) && typeof host.getExtensionManifest === 'function') {
+        try {
+            const cached = host.extensionNames.map(name => ({ name, manifest: host.getExtensionManifest(name) || {} }));
+            if (!upstreamAbsent(cached, upstream, false)) return;
+        } catch { /* use the verified inventory below */ }
+    }
     const existing = Object.hasOwn(store, currentKey);
     if (existing && (!record(store[currentKey]) || !same(store[legacyKey], store[currentKey]))) return;
 
@@ -86,37 +126,6 @@ function registerDuplicateSettingsCleanup(host, legacyKey, currentKey, upstream 
         const entries = found.map(entry => ({ name: entry.name, manifest: host.getExtensionManifest(entry.name) }));
         return entries.every(entry => record(entry.manifest) && typeof entry.manifest.display_name === 'string' && entry.manifest.display_name.trim()) ? entries : null;
     };
-    const normalize = value => String(value ?? '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
-    const repoId = homepage => {
-        try {
-            const url = new URL(homepage);
-            if (url.hostname.toLowerCase() !== 'github.com') return '';
-            return url.pathname.split('/').filter(Boolean).slice(0, 2).join('/').replace(/\.git$/i, '').toLowerCase();
-        } catch { return ''; }
-    };
-    const upstreamAbsent = (entries, spec) => {
-        if (!entries) return false;
-        const aliases = spec.aliases.map(normalize);
-        const matches = value => aliases.some(alias => {
-            const text = normalize(value);
-            return text === alias || (alias.length >= 6 && text.includes(alias));
-        });
-        let own = 0;
-        for (const { name, manifest } of entries) {
-            const repo = repoId(manifest.homePage);
-            const folder = name.split('/').pop();
-            if (repo === spec.ownRepo) {
-                // An installation using an old upstream folder name is not
-                // sufficient evidence of separation from the original.
-                if (matches(folder) && normalize(folder) !== normalize(spec.ownRepo.split('/').pop())) return false;
-                own++;
-                continue;
-            }
-            if (matches(folder) || matches(manifest.display_name) || matches(repo.split('/').pop()) ||
-                (spec.upstreamAuthor && normalize(manifest.author).includes(normalize(spec.upstreamAuthor)))) return false;
-        }
-        return own === 1;
-    };
 
     const run = async () => {
         const candidates = queue.filter(item => isDuplicate(store, item));
@@ -150,8 +159,6 @@ function registerDuplicateSettingsCleanup(host, legacyKey, currentKey, upstream 
     });
 }
 if (typeof cleanupExtensionHost !== "undefined") registerDuplicateSettingsCleanup(cleanupExtensionHost, "stlo", "sloth_lo", {"ownRepo": "ambasas2/sloth-lorebook-ordering", "aliases": ["stlo", "SillyTavern-LorebookOrdering", "Lorebook Ordering"]});
-
-import { importLegacySettings } from './settingsMigration.js';
 
 function upstreamActive() {
     return extensionNames.some(name => /(^|\/)SillyTavern-LorebookOrdering$/i.test(name) &&
@@ -2809,16 +2816,13 @@ async function applyMemoryBookBudgets(saved) {
     return verified;
 }
 
-// Migrate only a book already opened in the manager. Never write during a scan.
-async function openBookOptions(name, book) {
-    if (!Object.hasOwn(book, EXTENSION_NAME) && book.stlo && typeof book.stlo === 'object' && !Array.isArray(book.stlo)) {
-        const copied = await setLorebookSettings(name, {}, book.stlo, null, true);
-        if (!copied) throw Error('Could not verify the copied book settings.');
-    }
+// Reading settings is side-effect free. The first ordinary settings edit
+// copies the legacy options through the existing verified write lane.
+function openBookOptions(book) {
     return structuredClone(bookOptions(book) || {});
 }
 
-async function setLorebookSettings(worldName, settings, original = null, automatic = null, importing = false) {
+async function setLorebookSettings(worldName, settings, original = null, automatic = null) {
     return withSlothLorebookWriteLane(worldName, async () => {
         let optimistic;
         try {
@@ -2831,10 +2835,6 @@ async function setLorebookSettings(worldName, settings, original = null, automat
             if (!world_names.includes(worldName)) throw Error('Lorebook is no longer available.');
             if (worldInfoCache.has(worldName) && !equalBookSetting(worldInfoCache.get(worldName), loaded)) {
                 throw Error('Lorebook changed in another editor. Save or reload it before retrying.');
-            }
-            if (importing) {
-                if (Object.hasOwn(loaded, EXTENSION_NAME)) return equalBookSetting(loaded[EXTENSION_NAME], original);
-                if (!equalBookSetting(loaded.stlo, original)) return false;
             }
             const existing = (loaded[EXTENSION_NAME] ?? loaded.stlo) || {};
             // Automatic first-collection recommendations never replace a saved priority.
@@ -3706,7 +3706,7 @@ function mountLorebookBudget(root, worldName = null, onChange = () => {}) {
         const read = readTail.then(async () => {
             if (!alive) return null;
             const cached = getCachedLorebook(name);
-            if (cached) return openBookOptions(name, cached);
+            if (cached) return openBookOptions(cached);
             const response = await fetch('/api/worldinfo/get', {
                 method:'POST', headers:getRequestHeaders(), body:JSON.stringify({name}),
                 cache:'no-store', signal:listeners.signal,
@@ -3714,7 +3714,7 @@ function mountLorebookBudget(root, worldName = null, onChange = () => {}) {
             if (!response.ok) throw Error('Could not read lorebook settings.');
             const data = await response.json();
             if (!available().has(name) || !data?.entries || typeof data.entries !== 'object' || Array.isArray(data.entries)) throw Error('Invalid lorebook data.');
-            return openBookOptions(name, data);
+            return openBookOptions(data);
         }).finally(()=>reading.delete(name));
         reading.set(name,read);
         readTail = read.catch(()=>{});
@@ -4698,7 +4698,10 @@ async function init() {
                 throw new Error('Failed to get SillyTavern context');
             }
 
-            await importLegacySettings(extension_settings,saveSettings,getRequestHeaders);
+            if (!Object.hasOwn(extension_settings, EXTENSION_NAME) && extension_settings.stlo) {
+                const { importLegacySettings } = await import('./settingsMigration.js');
+                await importLegacySettings(extension_settings,saveSettings,getRequestHeaders);
+            }
             // Both extensions operate on the same native activation arrays.
             // Leave the host pipeline to upstream when it is enabled.
             const shared = upstreamActive();

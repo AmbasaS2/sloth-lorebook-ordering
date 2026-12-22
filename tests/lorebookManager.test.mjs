@@ -56,7 +56,8 @@ function harness({ failWrite = false, failVerify = false, selected = '0' } = {})
         },
         console: { error() {}, warn() {} },
     };
-    const api = runInNewContext(helpers + patchHelper + '\n({equalBookSetting, changedBookFields, setLorebookSettings})', vm);
+    const bookOptions = source.match(/function bookOptions\(book\) \{[\s\S]*?\n\}/)[0];
+    const api = runInNewContext(bookOptions + '\n' + helpers + patchHelper + '\n({equalBookSetting, changedBookFields, setLorebookSettings, openBookOptions})', vm);
     return { ...api, disk, cache, original, writes, reads, state, rebinds, decisionClears:()=>decisionClears, nativeEdit: async () => { nativeEditor.entries[0].content='native after STLO'; disk.set('Book',structuredClone(nativeEditor)); } };
 }
 
@@ -249,18 +250,24 @@ test('failed reset write is not reported as successful',async()=>{
     assert.equal(h.decisionClears(),0);
 });
 
-test('legacy book settings copy once and reset never restores the upstream metadata', async()=>{
+test('legacy book views do not write; first edit copies options and reset never revives legacy values', async()=>{
     const h=harness();
     const book=structuredClone(h.original);
     book.stlo=book.sloth_lo;
     delete book.sloth_lo;
     h.disk.set('Book',structuredClone(book)); h.cache.set('Book',structuredClone(book));
-    assert.equal(await h.setLorebookSettings('Book',{},book.stlo,null,true),true);
-    assert.deepEqual(h.disk.get('Book'),{...book,sloth_lo:book.stlo});
-    assert.equal(await h.setLorebookSettings('Book',{},book.stlo,null,true),true);
+    assert.deepEqual(h.openBookOptions(book),book.stlo);
+    assert.deepEqual(h.openBookOptions(book),book.stlo);
+    assert.deepEqual(h.writes,[]);
+    assert.deepEqual(h.reads,[]);
+    assert.equal(await h.setLorebookSettings('Book',{budget:1600},book.stlo),true);
+    const saved={...book,sloth_lo:{...book.stlo,budget:1600}};
+    assert.deepEqual(h.disk.get('Book'),saved);
+    assert.deepEqual(h.openBookOptions(h.disk.get('Book')),saved.sloth_lo);
     assert.deepEqual(h.writes,['Book']);
-    assert.equal(await h.setLorebookSettings('Book',null,book.stlo),true);
+    assert.deepEqual(h.reads,['Book','Book']);
+    assert.equal(await h.setLorebookSettings('Book',null,saved.sloth_lo),true);
     assert.deepEqual(h.disk.get('Book'),{...book,sloth_lo:{}});
-    assert.equal(await h.setLorebookSettings('Book',{},book.stlo,null,true),false);
+    assert.deepEqual(h.openBookOptions(h.disk.get('Book')),{});
     assert.deepEqual(h.writes,['Book','Book']);
 });

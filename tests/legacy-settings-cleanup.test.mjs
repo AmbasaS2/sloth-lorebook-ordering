@@ -123,7 +123,7 @@ if (upstream) {
         for (const extra of variants) {
             const s=setup({extra:[extra]});
             s.store.disabledExtensions=[extra.name];
-            await s.emit('loaded'); assert.ok(Object.hasOwn(s.store,legacyKey)); assert.equal(s.reads,0); assert.equal(s.saves,0);
+            await s.emit('loaded'); assert.ok(Object.hasOwn(s.store,legacyKey)); assert.equal(s.reads,0); assert.equal(s.saves,0); assert.equal(s.discoveries,0);
         }
     });
     test('failed discovery, missing manifest, and inventory mismatch fail closed', async () => {

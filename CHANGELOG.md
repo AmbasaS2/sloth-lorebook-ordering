@@ -1,5 +1,10 @@
 # 📚 Lorebook Ordering - Version History
 
+## 2.2.4-ambasa.44
+
+- Read legacy book settings without writing on open; copy them on the first verified settings edit. Load the settings migration module only when needed.
+- Skip duplicate-settings discovery when the loaded extension inventory already identifies the upstream extension.
+
 ## 2.2.4-ambasa.43
 
 - Remove only legacy extension settings whose live and saved copies match exactly; leave differing or unverified values intact. Keep the legacy key whenever the upstream extension is installed or its absence cannot be verified.
