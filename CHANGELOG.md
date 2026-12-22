@@ -1,5 +1,9 @@
 # 📚 Lorebook Ordering - Version History
 
+## 2.2.4-ambasa.43
+
+- Remove only legacy extension settings whose live and saved copies match exactly; leave differing or unverified values intact. Keep the legacy key whenever the upstream extension is installed or its absence cannot be verified.
+
 ## 2.2.4-ambasa.42 — budget reporting fix (version unchanged)
 
 - Count unique pre-admission and final-scan budget exclusions together in the overview and per-book cards, while retaining the separate diagnostics.
