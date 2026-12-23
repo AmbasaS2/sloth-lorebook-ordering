@@ -3046,7 +3046,7 @@ function mountJevSettings(panel, listeners, isOpen, onChange = () => {}) {
     const tr = (fallback, key) => translate(fallback, 'sloth_lo.jev.' + key);
     const promptIcon = (action, icon, key) => '<button type="button" class="menu_button stlo-jev-prompt-icon" data-jev-prompt-action="' + action + '" data-jev-prompt-label="' + key + '"><i class="fa-solid ' + icon + '" aria-hidden="true"></i></button>';
     const jevSwitch = (id, checked, labelKey, fallback, description) => `<label class="stlo-jev-switch" for="${id}">
-        <input type="checkbox" role="switch" id="${id}" aria-label="${fallback}" data-i18n="[aria-label]sloth_lo.jev.${labelKey}" aria-describedby="${description}" ${checked ? 'checked' : ''}>
+        <input type="checkbox" role="switch" id="${id}" aria-label="${fallback}" data-i18n="[aria-label]sloth_lo.jev.${labelKey}" ${description ? `aria-describedby="${description}"` : ''} ${checked ? 'checked' : ''}>
         <span aria-hidden="true"></span>
     </label>`;
     panel.innerHTML = `
@@ -3054,14 +3054,11 @@ function mountJevSettings(panel, listeners, isOpen, onChange = () => {}) {
                 <div class="world_entry_form_control stlo-section stlo-jev-character">
                     ${HAS_WORLDINFO_SCAN_DONE ? `
                         <div class="stlo-jev-switch-row">
-                            <div class="stlo-character-line">
+                            <div class="stlo-jev-help-line">
                                 <strong id="stlo-jev-global-title" data-i18n="sloth_lo.jev.characterActivation">Use Jev</strong>
+                                ${infoHelp('sloth_lo.jev.characterActivationHelp', 'Applies to all one-to-one chats, including books linked only to the current chat. Excluded books keep native activation. Group chats use book settings.')}
                             </div>
-                            ${jevSwitch('stlo-jev-global-choice', enabled, 'characterActivation', 'Use Jev', 'stlo-jev-global-scope')}
-                        </div>
-                        <div class="stlo-jev-help-line">
-                            <small id="stlo-jev-global-scope" data-i18n="sloth_lo.jev.characterChatScope">Shared across all one-to-one chats.</small>
-                            ${infoHelp('sloth_lo.jev.characterActivationHelp', 'Applies to all one-to-one chats, including books linked only to the current chat. Excluded books keep native activation. Group chats use book settings.')}
+                            ${jevSwitch('stlo-jev-global-choice', enabled, 'characterActivation', 'Use Jev')}
                         </div>` : `<small data-i18n="sloth_lo.jev.unsupported">Jev requires World Info scan support.</small>`}
                 </div>
                 ${HAS_WORLDINFO_SCAN_DONE ? `

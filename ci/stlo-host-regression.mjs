@@ -794,6 +794,16 @@ try{
          assert.equal(await row.locator('.stlo-group-card').count(),0);
          await page.locator('#stlo-tab-jev').click();
          assert.equal(await jev.locator('#stlo-jev-global-title').textContent(),'Use Jev');
+         const scopeSection=jev.locator('.stlo-jev-character');
+         const scopeHelp=scopeSection.locator('.stlo-info summary');
+         assert.equal(await scopeSection.locator('#stlo-jev-global-scope').count(),0);
+         assert.doesNotMatch(await scopeSection.innerText(),/one-to-one chats/);
+         assert.equal(await scopeSection.locator('#stlo-jev-global-choice').getAttribute('aria-describedby'),null);
+         await scopeHelp.click();
+         assert.equal(await page.locator('#stlo-info-popup').isVisible(),true);
+         assert.match(await page.locator('#stlo-info-popup').textContent(),/all one-to-one chats/);
+         await scopeHelp.click();
+         assert.equal(await page.locator('#stlo-info-popup').isVisible(),false);
          assert.equal(await jev.locator('#stlo-jev-connection').evaluate(el=>el.open),false);
          await jev.locator('#stlo-jev-connection > summary').click();
          assert.equal(await jev.locator('#stlo-jev-connection-method').inputValue(),'profile');

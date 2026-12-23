@@ -24,9 +24,9 @@ Paste the URL into SillyTavern's extension installer, install and reload.
 > Lorebook Ordering (Sloth) uses a separate internal identifier and can be installed alongside the original. Enable lorebook budget and ordering controls in only one extension at a time. If replacing an older installation of this extension, back up your settings, remove only that installation, and reinstall using the URL above.
 > 로어북 예산관리기 (Sloth)는 별도의 내부 식별자를 사용하므로 원작 확장과 함께 설치할 수 있습니다. 로어북 예산 및 순서 제어는 한 번에 한 확장에서만 사용해 주세요. 이 확장의 이전 설치본을 교체할 때는 설정을 백업하고 해당 설치본만 삭제한 뒤 위 주소로 재설치하세요.
 
-Open Lorebook Budget Management from the Extensions menu. Jev uses one shared switch for all one-to-one chats; group chats retain per-book activation. Jev recall is optional and sends eligible context to the selected provider; provider limits and charges apply.
+Open Lorebook Budget Management from the Extensions menu. Jev uses one shared switch for all one-to-one chats; see the help icon beside Use Jev for its scope. Group chats retain per-book activation. Jev recall is optional and sends eligible context to the selected provider; provider limits and charges apply.
 
-입력창 옆 확장 메뉴에서 로어북 예산 관리기를 엽니다. 로어북별 우선순위, 토큰 예산, 캐릭터별 설정과 선택형 Jev 회상을 지원합니다. Jev 사용 여부는 모든 1:1 채팅에 공통이며 그룹 채팅은 책별 설정을 유지합니다. Jev는 선택한 공급자에 관련 맥락을 보내며 공급자의 한도와 과금이 적용됩니다.
+입력창 옆 확장 메뉴에서 로어북 예산 관리기를 엽니다. 로어북별 우선순위, 토큰 예산, 캐릭터별 설정과 선택형 Jev 회상을 지원합니다. Jev 사용 여부는 모든 1:1 채팅에 공통이며, 적용 범위는 Jev 사용 옆 도움말에서 확인할 수 있습니다. 그룹 채팅은 책별 설정을 유지합니다. Jev는 선택한 공급자에 관련 맥락을 보내며 공급자의 한도와 과금이 적용됩니다.
 
 Jev selection styles: Strict → Cautious → Balanced (default) → Generous. Cautious includes essential lore plus lore with a clear, direct benefit to the imminent reply. Bonus is a separate option.
 
