@@ -28,7 +28,7 @@ test('locale loading uses the shipped English catalog and retains regional Chine
     const base=new URL('../',import.meta.url);
     const shipped=new Set(readdirSync(new URL('locales/',base)));
 
-    for(const [locale,expected] of [['en-US',['en.json']],['en_GB',['en.json']],['zh-Hant',['zh-hant.json','zh-tw.json']],['ko-KR',['ko-kr.json']]]){
+    for(const [locale,expected] of [['en-US',['en.json']],['en_GB',['en.json']],['zh-Hant',['zh-tw.json']],['ko-KR',['ko-kr.json']]]){
         const requests=[];
         const applied=[];
         await runInNewContext(source.slice(start,end)+'\nloadStloLocale();',{

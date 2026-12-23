@@ -1385,7 +1385,7 @@ async function loadStloLocale() {
         const aliases = { ko: 'ko-kr', ja: 'ja-jp', zh: 'zh-cn', es: 'es-es', de: 'de-de', fr: 'fr-fr', id: 'id-id', ms: 'ms-my', ru: 'ru-ru' };
         const variant = /^zh-(?:hant|hk|mo|tw)(?:-|$)/.test(normalized) ? 'zh-tw' : aliases[base];
         const requestedLocale = base === 'en' ? base : normalized;
-        const candidates = new Set([requestedLocale, variant, base, 'en'].filter(Boolean));
+        const candidates = new Set([variant || (base === 'en' ? requestedLocale : 'en'), 'en']);
         const TIMEOUT_MS = 3000;
 
         // Small helper for fetch timeouts
