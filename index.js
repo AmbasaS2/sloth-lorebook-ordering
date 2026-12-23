@@ -229,14 +229,23 @@ function getJevCharacterAvatar(context = getContext()) {
     return context.groupId == null ? characters?.[this_chid]?.avatar : undefined;
 }
 
-function getCharacterJevRecall(avatar) {
-    const byCharacter = extension_settings[EXTENSION_NAME]?.jevByCharacter;
-    return avatar ? !!(byCharacter && Object.hasOwn(byCharacter, avatar) && byCharacter[avatar] === true) : undefined;
+// The explicit shared value always wins, even when it is false. Until the
+// next normal settings save, derive it from the retained legacy switches
+// without an extra startup request, migration write or settings reload.
+function getGlobalJevEnabled(settings = extension_settings[EXTENSION_NAME]) {
+    if (settings && Object.hasOwn(settings, 'jevEnabled')) return settings.jevEnabled === true;
+    return Object.values(settings?.jevByCharacter ?? {}).some(value => value === true);
 }
 
-function setCharacterJevRecall(settings, avatar, choice) {
-    if (!avatar || !['on', 'off'].includes(choice)) return;
-    settings.jevByCharacter = { ...(settings.jevByCharacter ?? {}), [avatar]: choice === 'on' };
+function setGlobalJevEnabled(settings, enabled) {
+    settings.jevEnabled = enabled === true;
+}
+
+function hasCurrentJevLorebookLink(context) {
+    // Names from the current native sources only. No scan of other chats,
+    // disk reads, or extra World Info scan for a chat without active books.
+    return Boolean(context.chatMetadata?.[METADATA_KEY] || power_user.persona_description_lorebook ||
+        selected_world_info.some(Boolean) || getCurrentCharacterLinkedLorebooks()?.size);
 }
 
 async function hasActiveJevLorebook(context) {
@@ -1234,7 +1243,7 @@ function startJevGeneration(type, _options, dryRun) {
     if (chatId) {
         jevGeneration = {
             chatId, controller: new AbortController(),
-            characterRecall: getCharacterJevRecall(getJevCharacterAvatar()),
+            singleChatRecall: getContext().groupId == null ? getGlobalJevEnabled() : undefined,
             options: getJevOptions(),
             forced: new Map(), startedAt: performance.now(),
             report: { requests: 0, requestMs: 0 },
@@ -1265,7 +1274,9 @@ async function stloJevInterceptor(chat, contextSize, abort, type) {
         }
         // Individual book thresholds also apply with Jev disabled.
         const nativeAvailable = hasEnabledVectorRecall() && guardNativeVectorInterceptor();
-        run.enabled = run.characterRecall ?? await hasActiveJevLorebook(getContext());
+        run.enabled = run.singleChatRecall === undefined
+            ? await hasActiveJevLorebook(getContext())
+            : run.singleChatRecall && hasCurrentJevLorebookLink(getContext());
         if (!isCurrentJev(run)) { abort(true); return; }
         if (!run.enabled) {
             jevDecisionCache.clear();
@@ -1281,7 +1292,7 @@ async function stloJevInterceptor(chat, contextSize, abort, type) {
             if(!isCurrentJev(run)){abort(true);return;}
             const settings=new Map(EXTENSION_STATE.scanWorldSettings);
             const active=new Set(entries.map(entry=>entry.world));
-            const worlds=new Set([...getJevWorlds(settings,run.characterRecall)].filter(world=>active.has(world)));
+            const worlds=new Set([...getJevWorlds(settings,run.singleChatRecall)].filter(world=>active.has(world)));
             const scope=JSON.stringify([run.chatId,getJevCharacterAvatar(),getContext().groupId,EXTENSION_STATE.currentSpeakingCharacter,[...worlds].sort()]);
             if(adaptivePlanScope!==scope){adaptivePlanCache.clear();adaptivePlanScope=scope;}
             const full=estimateAdaptiveJevPlan(entries,worlds,chat??getContext().chat??[],withJevBookReadingModes(run.options,settings),adaptivePlanCache);
@@ -2559,7 +2570,7 @@ async function prepareJevGeneration(run, chat, contextSize, abort, type) {
         if (!isCurrentJev(run)) { abort(true); return; }
         const settings = preview?.settings ?? snapshot?.settings ?? new Map(EXTENSION_STATE.scanWorldSettings);
         const active = new Set(entries.map(entry => entry.world));
-        const worlds = new Set([...getJevWorlds(settings, run.characterRecall)].filter(world => active.has(world)));
+        const worlds = new Set([...getJevWorlds(settings, run.singleChatRecall)].filter(world => active.has(world)));
         const budget = normalizeJevBudget(extension_settings[EXTENSION_NAME]?.jevBudget);
         let candidateKeys = preview?.candidates ?? null;
         if(run.requestedMode==='adaptive'&&candidateKeys){
@@ -3030,9 +3041,7 @@ function updateStloJevGlobalBudget(root) {
 }
 
 function mountJevSettings(panel, listeners, isOpen, onChange = () => {}) {
-    const avatar = getJevCharacterAvatar();
-    const characterName = avatar ? characters?.[this_chid]?.name || avatar : '';
-    const enabled = getCharacterJevRecall(avatar) === true;
+    const enabled = getGlobalJevEnabled();
     const jevOptions = getJevOptions();
     const tr = (fallback, key) => translate(fallback, 'sloth_lo.jev.' + key);
     const promptIcon = (action, icon, key) => '<button type="button" class="menu_button stlo-jev-prompt-icon" data-jev-prompt-action="' + action + '" data-jev-prompt-label="' + key + '"><i class="fa-solid ' + icon + '" aria-hidden="true"></i></button>';
@@ -3043,18 +3052,17 @@ function mountJevSettings(panel, listeners, isOpen, onChange = () => {}) {
     panel.innerHTML = `
             <div class="stlo-modal-ui stlo-jev-settings">
                 <div class="world_entry_form_control stlo-section stlo-jev-character">
-                    ${HAS_WORLDINFO_SCAN_DONE && avatar ? `
+                    ${HAS_WORLDINFO_SCAN_DONE ? `
                         <div class="stlo-jev-switch-row">
                             <div class="stlo-character-line">
-                                <small data-i18n="sloth_lo.jev.characterTitle">Current character</small>
-                                <strong id="stlo-jev-character-name"></strong>
+                                <strong id="stlo-jev-global-title" data-i18n="sloth_lo.jev.characterActivation">Use Jev</strong>
                             </div>
-                            ${jevSwitch('stlo-jev-character-choice', enabled, 'characterActivation', 'Use Jev', 'stlo-jev-character-scope')}
+                            ${jevSwitch('stlo-jev-global-choice', enabled, 'characterActivation', 'Use Jev', 'stlo-jev-global-scope')}
                         </div>
                         <div class="stlo-jev-help-line">
-                            <small id="stlo-jev-character-scope" data-i18n="sloth_lo.jev.characterChatScope">Applies to every chat with this character.</small>
-                            ${infoHelp('sloth_lo.jev.characterActivationHelp', 'Applies to every chat with this character and all active linked lorebooks, except books excluded from Jev.')}
-                        </div>` : HAS_WORLDINFO_SCAN_DONE ? `<small data-i18n="sloth_lo.jev.noCharacter">Open a one-to-one chat to set character-level Jev. Group chats use the book settings.</small>` : `<small data-i18n="sloth_lo.jev.unsupported">Jev requires World Info scan support.</small>`}
+                            <small id="stlo-jev-global-scope" data-i18n="sloth_lo.jev.characterChatScope">Shared across all one-to-one chats.</small>
+                            ${infoHelp('sloth_lo.jev.characterActivationHelp', 'Applies to all one-to-one chats, including books linked only to the current chat. Excluded books keep native activation. Group chats use book settings.')}
+                        </div>` : `<small data-i18n="sloth_lo.jev.unsupported">Jev requires World Info scan support.</small>`}
                 </div>
                 ${HAS_WORLDINFO_SCAN_DONE ? `
                 <div class="world_entry_form_control stlo-section stlo-jev-shared">
@@ -3180,8 +3188,7 @@ With two-stage reading, only the first pass is estimated.</small>
         element.addEventListener(event, handler);
         listeners.push({ element, event, handler });
     };
-    const character = field('character-choice');
-    if (character) field('character-name').textContent = characterName;
+    const activation = field('global-choice');
     const profile = field('profile');
     const connections = new Map();
     for (const candidate of extension_settings.connectionManager?.profiles ?? []) {
@@ -3307,13 +3314,13 @@ With two-stage reading, only the first pass is estimated.</small>
         budget: budget.valueAsNumber,
         profile: profile.value,
         connectionMethod: connectionMethod.value,
-        character: character?.checked,
+        activation: activation.checked,
     });
     saved = read();
 
     const optionsChanged = draft => Object.keys(controls).concat('mode','readingMode','requestMode').filter(key => !Object.is(saved[key], draft[key]));
     const changeScopes = draft => ({
-        character: draft.character !== saved.character,
+        activation: draft.activation !== saved.activation,
         shared: draft.budget !== saved.budget || draft.profile !== saved.profile || draft.connectionMethod !== saved.connectionMethod || optionsChanged(draft).length > 0 || promptDirty,
     });
     const isDirty = () => Object.values(changeScopes(read())).some(Boolean);
@@ -3357,12 +3364,10 @@ With two-stage reading, only the first pass is estimated.</small>
         const brief = presetDescriptions[preset.value] ?? presetDescriptions.balanced;
         if (presetBrief.textContent !== brief) presetBrief.textContent = brief;
         const pending = changeScopes(read());
-        const clean = !pending.character && !pending.shared;
+        const clean = !pending.activation && !pending.shared;
         const blockSave = clean || busy || (directMode && (!keyStored || Boolean(directKey.value.trim())));
         saveEnabled = !blockSave;
-        const state = pending.character && pending.shared ? tr('Unsaved for this character and for all Jev users.', 'draftBoth')
-            : pending.character ? tr('Unsaved for this character.', 'draftCharacter')
-                : pending.shared ? tr('Unsaved shared settings.', 'draftShared') : '';
+        const state = clean ? '' : tr('Unsaved shared settings.', 'draftShared');
         if (status.textContent !== state) status.textContent = state;
         onChange();
     };
@@ -3421,11 +3426,7 @@ With two-stage reading, only the first pass is estimated.</small>
             return false;
         }
         const pending = changeScopes(draft);
-        if (!pending.character && !pending.shared) return true;
-        if (pending.character && avatar !== getJevCharacterAvatar()) {
-            toastr.warning(tr('The current character changed. Reopen Jev settings to edit its toggle.', 'draftCharacterChanged'), slothToastTitle());
-            return false;
-        }
+        if (!pending.activation && !pending.shared) return true;
         const promptState = promptDirty ? promptModel.snapshot() : null;
         if (promptDirty && !promptState) {
             toastr.warning(tr('Prompt text cannot be empty.', 'promptEmpty'), slothToastTitle());
@@ -3461,10 +3462,13 @@ With two-stage reading, only the first pass is estimated.</small>
             }
             settings.jevOptions = next;
         }
-        if (pending.character) setCharacterJevRecall(settings, avatar, draft.character ? 'on' : 'off');
+        // Persist the migrated value with the existing settings save only.
+        // A later save must not overwrite another explicit activation change.
+        if (pending.activation) setGlobalJevEnabled(settings, draft.activation);
+        else if (!Object.hasOwn(settings, 'jevEnabled')) setGlobalJevEnabled(settings, getGlobalJevEnabled(settings));
         // An injection-cap-only edit does not change what Jev assessed.
         // Recheck admission with the new cap instead of paying to reassess.
-        if (pending.character || changed.length || promptState || draft.profile !== saved.profile || draft.connectionMethod !== saved.connectionMethod)
+        if (pending.activation || changed.length || promptState || draft.profile !== saved.profile || draft.connectionMethod !== saved.connectionMethod)
             jevDecisionCache.clear();
         saveSettingsDebounced();
         saved = read();
@@ -4652,7 +4656,7 @@ async function applyPriorityOrdering(eventData, stillCurrent = () => true) {
         const run = jevGeneration;
         const protect = HAS_WORLDINFO_SCAN_DONE && getProtectAlwaysOn();
         const managed = HAS_WORLDINFO_SCAN_DONE && run?.enabled && isCurrentJev(run)
-            ? getJevWorlds(settingsCache, run.characterRecall) : new Set();
+            ? getJevWorlds(settingsCache, run.singleChatRecall) : new Set();
         // Bypass native early budget admission only for constants whose
         // priority was explicitly requested, or whose Jev share needs to
         // be counted first. The structured scan hook re-applies the caps.
@@ -5355,8 +5359,8 @@ function openQuickGuide(topic) {
         "Find memories relevant to the current scene"
       ],
       "lead": [
-        "현재 캐릭터의 Jev 스위치를 켜고 연결 방식과 전체 주입 예산을 정한 뒤 저장하세요. RP 모델은 바꿀 필요가 없습니다.",
-        "Enable Jev for the current character, select a connection and total injection budget, then save. Keep your RP model."
+        "Jev 사용 스위치를 켜고 연결 방식과 전체 주입 예산을 정한 뒤 저장하세요. 모든 1:1 채팅에 공통으로 적용됩니다. RP 모델은 바꿀 필요가 없습니다.",
+        "Enable Jev, select a connection and total injection budget, then save. The switch is shared by all one-to-one chats. Keep your RP model."
       ],
       "steps": [
         {

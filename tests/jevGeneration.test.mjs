@@ -131,7 +131,7 @@ function harness({mode='all',enabled=true,vectors=true,responses=[1],decisions,f
         await eventSource.emit(events.WORLDINFO_FORCE_ACTIVATE,hits);
     };
     const code=source.replace(/^import .*?;\s*$/gm,'').replace('import.meta.url',JSON.stringify('file:///stlo/index.js'));
-    runInNewContext(code+'\nsetupEventHandlers(); registerBudgetEnforcementHandlers(); registerPerLoopBudgetTrimmer();\n globalThis.testApi={startJevGeneration,currentJevReport,stopJevGeneration,setCharacterJevRecall,renderJevReport,reportNode};',sandbox);
+    runInNewContext(code+'\nsetupEventHandlers(); registerBudgetEnforcementHandlers(); registerPerLoopBudgetTrimmer();\n globalThis.testApi={startJevGeneration,currentJevReport,stopJevGeneration,getGlobalJevEnabled,setGlobalJevEnabled,renderJevReport,reportNode};',sandbox);
     async function generate({dryRun=false}={}){
         await eventSource.emit(events.GENERATION_STARTED,'normal',{},dryRun);
         if(!dryRun)companionCache.clear();
@@ -159,7 +159,7 @@ function harness({mode='all',enabled=true,vectors=true,responses=[1],decisions,f
         await eventSource.emit(events.WORLD_INFO_ACTIVATED,activated);
         return entries;
     }
-    return {makeNode,generate,counters,ctx,force,settings,books,batches,vectorKeys,receipts,connections,companionStats:()=>({calls:companionCalls,tokenizations:companionTokenizations}),companionCount:text=>sandbox.sloth_wii?.loreTokenCountV1?.count(text),setSpeaker:id=>eventSource.emit(events.GROUP_MEMBER_DRAFTED,id),changeChat:async id=>{chatId=id;await eventSource.emit(events.CHAT_CHANGED,id);},bridge:()=>sandbox.STLOMemoryMetrics,setViewer:viewer=>{sandbox.sloth_wii=viewer;sandbox.STLOTopBar.sync();},end:()=>eventSource.emit(events.GENERATION_ENDED),stop:()=>eventSource.emit(events.GENERATION_STOPPED),hostActivation:entries=>eventSource.emit(events.WORLD_INFO_ACTIVATED,entries),setTokenizer:model=>{sandbox.stloTokenizers.getTokenizerModel=()=>model;},activated:()=>activated,setChoice:(avatar,choice)=>sandbox.testApi.setCharacterJevRecall(settings.sloth_lo,avatar,choice),report:()=>sandbox.testApi.currentJevReport(),openReport:()=>{const node=sandbox.testApi.reportNode(null,'div','stlo-jev-report');sandbox.testApi.renderJevReport(node);return node;},elements};
+    return {makeNode,generate,counters,ctx,force,settings,books,batches,vectorKeys,receipts,connections,companionStats:()=>({calls:companionCalls,tokenizations:companionTokenizations}),companionCount:text=>sandbox.sloth_wii?.loreTokenCountV1?.count(text),setSpeaker:id=>eventSource.emit(events.GROUP_MEMBER_DRAFTED,id),changeChat:async id=>{chatId=id;await eventSource.emit(events.CHAT_CHANGED,id);},bridge:()=>sandbox.STLOMemoryMetrics,setViewer:viewer=>{sandbox.sloth_wii=viewer;sandbox.STLOTopBar.sync();},end:()=>eventSource.emit(events.GENERATION_ENDED),stop:()=>eventSource.emit(events.GENERATION_STOPPED),hostActivation:entries=>eventSource.emit(events.WORLD_INFO_ACTIVATED,entries),setTokenizer:model=>{sandbox.stloTokenizers.getTokenizerModel=()=>model;},activated:()=>activated,setChoice:enabled=>sandbox.testApi.setGlobalJevEnabled(settings.sloth_lo,enabled),getChoice:()=>sandbox.testApi.getGlobalJevEnabled(),changeCharacter:async(id,chat)=>{sandbox.this_chid=id;chatId=chat;await eventSource.emit(events.CHAT_CHANGED,chat);},report:()=>sandbox.testApi.currentJevReport(),openReport:()=>{const node=sandbox.testApi.reportNode(null,'div','stlo-jev-report');sandbox.testApi.renderJevReport(node);return node;},elements};
 }
 
 test('all-mode replaces managed world-vector collections while preserving native vector pass',async()=>{
@@ -292,25 +292,34 @@ test('new recall paths use no DOM observer, polling or animation loop',()=>{
 });
 
 
-test('character Jev choice is independent of other characters and book settings', async()=>{
+test('shared Jev choice follows character changes and preserves book settings', async()=>{
     const h=harness({enabled:false});
-    h.setChoice('other.png','on');
-    h.setChoice('avatar.png','on');
-    assert.equal(h.settings.sloth_lo.jevByCharacter['other.png'],true);
-    assert.equal(h.settings.sloth_lo.jevByCharacter['avatar.png'],true);
-    assert.equal(h.books.get('C').sloth_lo.jevExclude,true);
+    h.settings.sloth_lo.jevByCharacter['other.png']=true;
+    assert.equal(h.getChoice(),true,'any legacy enabled character activates the shared default');
     await h.generate();
     assert.equal(h.counters.jev,1);
-    h.setChoice('avatar.png','off');
-    assert.equal(h.settings.sloth_lo.jevByCharacter['avatar.png'],false);
-    assert.equal(h.settings.sloth_lo.jevByCharacter['other.png'],true);
-    const off=harness();
-    off.setChoice('avatar.png','off');
-    await off.generate();
-    assert.equal(off.counters.jev,0);
+    await h.end();
+    await h.changeCharacter(1,'other-chat');
+    await h.generate();
+    assert.equal(h.counters.jev,2);
+    await h.end();
+    h.setChoice(false);
+    assert.equal(h.settings.sloth_lo.jevEnabled,false);
+    assert.equal(h.getChoice(),false,'explicit off wins over old true');
+    await h.changeCharacter(0,'original-chat');
+    await h.generate();
+    assert.equal(h.counters.jev,2);
+    await h.end();
+    h.setChoice(true);
+    await h.changeCharacter(1,'another-chat');
+    await h.generate();
+    assert.equal(h.counters.jev,3);
+    assert.equal(h.settings.sloth_lo.jevEnabled,true);
+    assert.deepEqual(h.settings.sloth_lo.jevByCharacter,{'avatar.png':false,'other.png':true});
+    assert.equal(h.books.get('C').sloth_lo.jevExclude,true);
 });
 
-test('character-level Jev uses the current chat-only lorebook without a character or global book link', async()=>{
+test('shared Jev uses the current chat-only lorebook without a character or global book link', async()=>{
     for (const mode of ['all','filtered','adaptive']) {
         const entries=[entry('A',2,'Harbor lantern memory',{source:'chatLore'})];
         const h=harness({mode,entries,selectedWorlds:[],vectors:false});
@@ -323,15 +332,18 @@ test('character-level Jev uses the current chat-only lorebook without a characte
 
         // A different room with no linked book never borrows the first room's lore.
         await h.changeChat('chat2');
+        const sortedBefore=h.counters.sorted, previewsBefore=h.counters.preview;
         delete h.ctx.chatMetadata.world;
         entries.length=0;
         await h.generate();
         assert.equal(h.counters.jev,1,mode);
         assert.equal(h.activated().length,0,mode);
+        assert.equal(h.counters.sorted-sortedBefore,1,'only the native scan without linked books');
+        assert.equal(h.counters.preview,previewsBefore,'no Jev preview without linked books');
         await h.end();
 
-        // A second room's independent book follows the same character switch.
-        await h.changeChat('chat3');
+        // A new character's independent book follows the shared switch.
+        await h.changeCharacter(1,'chat3');
         h.ctx.chatMetadata.world='B';
         entries.push(entry('B',2,'Garden lantern memory',{source:'chatLore',nativeMatch:true}));
         await h.generate();
@@ -347,7 +359,7 @@ test('character-level Jev uses the current chat-only lorebook without a characte
         await h.end();
 
         h.books.get('B').sloth_lo.jevExclude=false;
-        h.setChoice('avatar.png','off');
+        h.setChoice(false);
         const disabled=await h.generate();
         assert.equal(h.counters.jev,2,mode);
         assert.deepEqual(h.activated().map(e=>e.world),['B'],mode);
@@ -355,20 +367,27 @@ test('character-level Jev uses the current chat-only lorebook without a characte
     }
 });
 
-test('unset single characters are off even if books have legacy opt-ins', async()=>{
-    const h=harness();
-    h.books.get('A').sloth_lo.jevRecall=true;
-    delete h.settings.sloth_lo.jevByCharacter['avatar.png'];
-    h.setChoice('other.png','on');
-    await h.generate();
-    assert.equal(h.counters.jev,0);
-    assert.equal(h.counters.vector,1);
-    assert.equal(h.books.get('A').sloth_lo.jevRecall,true);
-    assert.equal(h.settings.sloth_lo.jevByCharacter['other.png'],true);
+test('new installations and legacy all-off users stay off even with book opt-ins', async()=>{
+    for(const legacy of [undefined,{'avatar.png':false,'other.png':false}]){
+        const h=harness();
+        h.books.get('A').sloth_lo.jevRecall=true;
+        if(legacy===undefined)delete h.settings.sloth_lo.jevByCharacter;
+        else h.settings.sloth_lo.jevByCharacter=legacy;
+        assert.equal(h.getChoice(),false);
+        await h.generate();
+        assert.equal(h.counters.jev,0);
+        assert.equal(h.counters.vector,1);
+        assert.equal(h.books.get('A').sloth_lo.jevRecall,true);
+    }
 });
 
-test('group chats retain book-level Jev opt-ins', async()=>{
+test('group chats retain book-level Jev opt-ins independently of shared switch', async()=>{
+    const on=harness({group:true});
+    on.setChoice(true);
+    await on.generate();
+    assert.equal(on.counters.jev,0,'shared ON does not opt in group books');
     const h=harness({enabled:false});
+    h.setChoice(false);
     h.ctx.groupId='group';
     h.books.get('A').sloth_lo.jevRecall=true;
     const entries=await h.generate();

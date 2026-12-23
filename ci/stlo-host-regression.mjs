@@ -65,11 +65,12 @@ function configure(caseId,home){
  // removed book so it remains available in the picker without auto-listing.
  if(caseId!=='manager-list')s.extension_settings.sloth_lo.managerBookIndex={version:1,saved:[aBook],excluded:[bBook],inspected:[aBook,bBook]};
  if(caseId==='manager-list')s.extension_settings.sloth_lo.managerBookIndex={version:1,saved:[aBook,oldSaved],excluded:[linkedThird],inspected:[aBook,oldSaved,linkedThird]};
+ if(caseId==='au')delete s.extension_settings.sloth_lo.jevByCharacter[other];
  if(caseId==='direct')Object.assign(s.extension_settings.sloth_lo,{jevConnectionMode:'direct',jevDirectSecretId:'direct-fixture-secret'});
  s.world_info_settings={...s.world_info_settings,world_info_budget:50,world_info_recursive:false,world_info:{globalSelect:caseId==='group'?[aBook]:[],charLore:caseId==='group'||caseId==='au'?[]:[{name:'Mara',extraBooks:[aBook]}]}};
  if(caseId==='recommended'){
    s.world_info_settings.world_info.charLore=[{name:'Mara',extraBooks:[aBook,bBook,linkedThird]}];
-   s.extension_settings.sloth_lo.jevByCharacter[avatar]=false;
+   s.extension_settings.sloth_lo.jevEnabled=false;
    Object.assign(s.extension_settings.sloth_lo.jevOptions,{preset:'strict',readingMode:'summary',partialInjection:true,messageLength:120,loreLength:120,bonus:false,recent:17});
  }
  if(caseId==='manager-list'){
@@ -92,7 +93,7 @@ function configure(caseId,home){
    s.world_info_settings.world_info_budget_cap=140;
    s.world_info_settings.world_info_recursive=true;
    s.world_info_settings.world_info_max_recursion_steps=6;
-   s.extension_settings.sloth_lo.jevByCharacter[avatar]=false;
+   s.extension_settings.sloth_lo.jevEnabled=false;
    s.extension_settings.sloth_lo.protectAlwaysOn=false;
    const book=(budget,priority,entries)=>({sloth_lo:{budgetMode:'fixed',budget,priority},entries:Object.fromEntries(entries.map(e=>[e.uid,e]))});
    write(path.join(home,'worlds',aBook+'.json'),book(40,3,[
@@ -114,7 +115,7 @@ function configure(caseId,home){
  const chat=(world,group=false)=>[{user_name:'Ellis',character_name:group?'unused':'Mara',chat_metadata:world?{world_info:world}:{}},...rows.map(row=>group&&!row.is_user?{...row,original_avatar:avatar,force_avatar:'/characters/'+avatar}:row)].map(x=>JSON.stringify(x)).join('\n')+'\n';
  fs.writeFileSync(path.join(home,'chats/Mara',baseChat+'.jsonl'),chat(caseId==='au'?aBook:null));
  fs.writeFileSync(path.join(home,'chats/Mara',altChat+'.jsonl'),chat(bBook));
- fs.writeFileSync(path.join(home,'chats/Nora',baseChat+'.jsonl'),chat(null));
+ fs.writeFileSync(path.join(home,'chats/Nora',baseChat+'.jsonl'),chat(caseId==='au'?bBook:null));
  if(caseId==='group'||caseId==='manager-list'){
    if(caseId==='group'){s.active_character=null;s.active_group=groupId;}
    write(path.join(home,'groups',groupId+'.json'),{id:groupId,name:'Synthetic group',members:[avatar,other],allow_self_responses:true,activation_strategy:1,generation_mode:0,disabled_members:[],chat_id:groupChat,chats:[groupChat],auto_mode_delay:5,fav:false,date_last_chat:Date.now()});
@@ -347,6 +348,22 @@ try{
        assert.deepEqual(result.switch,{world:bBook,cleared:true});assert.deepEqual(result.return,{world:aBook,cleared:true});
        assert.equal(result.rp.length,3);assert.equal(new Set(result.handles).size,3);assert.ok(result.handles.every(Boolean));
        for(let i=0;i<3;i++){const prefix=i===1?'AU_':'HARBOR_';assert.equal(result.rp[i].markers.length,3);assert.ok(result.rp[i].markers.every(n=>n.startsWith(prefix)));assert.deepEqual(result.decisions[i].books,[i===1?bBook:aBook]);}
+       // Nora has never had a character-specific opt-in. The migrated
+       // shared ON must still judge only Nora's current room's book.
+       await page.evaluate(async ({who,baseChat})=>{
+         const c=SillyTavern.getContext(),i=c.characters.findIndex(x=>x.avatar===who);
+         await c.selectCharacterById(i,{switchMenu:false});
+         if(c.getCurrentChatId()!==baseChat)await c.openCharacterChat(baseChat);
+       },{who:other,baseChat});
+       await page.waitForFunction(({who,book})=>{
+         const c=SillyTavern.getContext();return c.characters[c.characterId]?.avatar===who&&c.chatMetadata.world_info===book;
+       },{who:other,book:bBook});
+       await send();await done();
+       assert.equal(result.rp.length,4);
+       assert.equal(result.decisions.length,4);
+       assert.deepEqual(result.decisions[3].books,[bBook]);
+       assert.equal(result.rp[3].markers.length,3);
+       assert.ok(result.rp[3].markers.every(name=>name.startsWith('AU_')));
      }else if(caseId==='cancel'||caseId==='stop'){
        await send();
        if(caseId==='cancel'){
@@ -447,7 +464,7 @@ try{
        for(const [name,priority] of [[aBook,4],[bBook,2]]){assert.equal(await row(name).locator('.stlo-budget-number').inputValue(),'6000');assert.equal(await row(name).locator('.stlo-book-priority input').inputValue(),String(priority));}
        assert.equal(await row(linkedThird).locator('.stlo-budget-number').inputValue(),'777');
        await page.locator('#stlo-tab-jev').click();
-       assert.equal(await jev.locator('#stlo-jev-character-choice').isChecked(),false);
+       assert.equal(await jev.locator('#stlo-jev-global-choice').isChecked(),false);
        assert.equal(await jev.locator('#stlo-jev-budget').inputValue(),String(effective));
        assert.equal(await jev.locator('#stlo-jev-mode-all').isChecked(),true);
        assert.equal(await jev.locator('#stlo-jev-reading-mode-full').isChecked(),true);
@@ -462,7 +479,7 @@ try{
        for(let n=0;n<50&&stlo().jevBudget!==effective;n++)await pause(200);
        assert.equal(stlo().jevBudget,effective);
        assert.equal(stlo().jevProfileId,fakeId);
-       assert.equal(stlo().jevByCharacter[avatar],false);
+       assert.equal(stlo().jevEnabled,false);
        assert.equal(stlo().jevOptions.preset,'balanced');
        assert.equal(stlo().jevOptions.bonus,true);
        assert.equal(stlo().jevOptions.messageLength,0);
@@ -776,7 +793,7 @@ try{
          await row.locator('[data-stlo-field="stlo-jev-book-reading-mode-summary"]').check();
          assert.equal(await row.locator('.stlo-group-card').count(),0);
          await page.locator('#stlo-tab-jev').click();
-         assert.equal(await jev.locator('#stlo-jev-character-name').textContent(),'Mara');
+         assert.equal(await jev.locator('#stlo-jev-global-title').textContent(),'Use Jev');
          assert.equal(await jev.locator('#stlo-jev-connection').evaluate(el=>el.open),false);
          await jev.locator('#stlo-jev-connection > summary').click();
          assert.equal(await jev.locator('#stlo-jev-connection-method').inputValue(),'profile');
@@ -797,7 +814,7 @@ try{
          await jev.locator('#stlo-jev-shared > summary').click();
          assert.equal(await jev.locator('#stlo-jev-budget').isVisible(),true);
          assert.equal(await jev.locator('#stlo-jev-adaptive-threshold').isVisible(),false);
-         await jev.locator('#stlo-jev-character-choice').uncheck();
+         await jev.locator('#stlo-jev-global-choice').uncheck();
          assert.equal(await jev.locator('#stlo-jev-budget').inputValue(),'2000');
          await jev.locator('#stlo-jev-mode-adaptive').check();
          await jev.locator('#stlo-jev-reading-mode-two-stage').check();
@@ -862,11 +879,12 @@ try{
        // The shared footer commits both tabs; an invalid budget commits neither.
        await page.locator('#stlo-tab-jev').click();
        assert.equal(await jev.locator('#stlo-jev-budget').inputValue(),'3210');
-       assert.equal(await jev.locator('#stlo-jev-character-choice').isChecked(),false);
+       assert.equal(await jev.locator('#stlo-jev-global-choice').isChecked(),false);
        for(let n=0;n<30&&stlo().jevBudget!==3210;n++)await pause(200);
        const saved=stlo();
        assert.equal(saved.jevBudget,3210);
-       assert.deepEqual(saved.jevByCharacter,{[avatar]:false,[other]:true});
+       assert.equal(saved.jevEnabled,false);
+       assert.deepEqual(saved.jevByCharacter,{[avatar]:true,[other]:true});
        assert.equal(saved.jevOptions.mode,'adaptive');
        assert.equal(saved.jevOptions.readingMode,'two-stage');
        assert.equal(saved.jevOptions.adaptiveThreshold,43210);
@@ -884,6 +902,7 @@ try{
        assert.equal(await budget.locator('[data-stlo-field="stlo-jev-book-reading-mode-summary"]').first().isChecked(),true);
        await page.locator('#stlo-tab-jev').click();
        result.reopened=await page.evaluate(()=>({
+         enabled:document.querySelector('#stlo-jev-global-choice')?.checked,
          mode:document.querySelector('input[name="stlo-jev-mode"]:checked')?.value,
          readingMode:document.querySelector('input[name="stlo-jev-reading-mode"]:checked')?.value,
          budget:document.querySelector('#stlo-jev-budget')?.value,
@@ -891,7 +910,7 @@ try{
          partial:document.querySelector('#stlo-jev-partial')?.checked,
          recent:document.querySelector('#stlo-jev-recent')?.value,
        }));
-       assert.deepEqual(result.reopened,{mode:'adaptive',readingMode:'two-stage',budget:'3210',threshold:'43210',partial:true,recent:'17'});
+       assert.deepEqual(result.reopened,{enabled:false,mode:'adaptive',readingMode:'two-stage',budget:'3210',threshold:'43210',partial:true,recent:'17'});
        await dialog.locator('.popup-button-ok').click();
        await dialog.waitFor({state:'hidden'});
        assert.deepEqual(stlo(),saved,'reopening changed settings');
@@ -1033,7 +1052,7 @@ try{
          await jev.locator('#stlo-jev-shared > summary').click();
          const jevGeometry=await jev.evaluate(panel=>{
            const rect=selector=>panel.querySelector(selector).getBoundingClientRect();
-           const avatar=rect('#stlo-jev-character-name'),toggle=rect('#stlo-jev-character-choice');
+           const avatar=rect('#stlo-jev-global-title'),toggle=rect('#stlo-jev-global-choice');
            const profile=rect('#stlo-jev-profile'),budgetLimit=rect('#stlo-jev-budget');
            const dialog=panel.closest('dialog'),save=dialog.querySelector('.stlo-footer-save').getBoundingClientRect(),saveRow=dialog.querySelector('.popup-controls').getBoundingClientRect(),close=dialog.querySelector('.popup-button-ok').getBoundingClientRect();
            return {switchOnRight:toggle.left>=avatar.right,switchHeight:toggle.height,profileBeforeBudget:profile.bottom<=budgetLimit.top,
@@ -1041,7 +1060,7 @@ try{
              fullWidthSave:save.width>0&&save.left>=saveRow.left-1&&save.right<=saveRow.right+1&&save.bottom<=saveRow.bottom+1&&(save.right<=close.left+1||save.bottom<=close.top+1)};
          });
          assert.ok(jevGeometry.switchOnRight&&jevGeometry.switchHeight>=30&&jevGeometry.switchHeight<=40&&jevGeometry.profileBeforeBudget&&jevGeometry.fieldsAligned&&jevGeometry.fullWidthSave,JSON.stringify(jevGeometry));
-         const charToggle=jev.locator('#stlo-jev-character-choice');
+         const charToggle=jev.locator('#stlo-jev-global-choice');
          assert.equal(await charToggle.getAttribute('role'),'switch');
          const wasEnabled=await charToggle.isChecked();
          await charToggle.press('Space');
