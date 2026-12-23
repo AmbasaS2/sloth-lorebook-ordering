@@ -17,7 +17,7 @@ const raw = [
 ];
 const endpoint='https://nano-gpt.com/api/subscription/v1';
 const profile={id:'nano',api:'custom','api-url':endpoint,'secret-id':'test-only'};
-function harness({mode='all',enabled=true,vectors=true,responses=[1],decisions,failures=0,sizeFailures=0,failAt=0,entries=raw,chatText='lantern',extraVectors=false,strategy=0,wiBudget=10000,scores={},receiptMode=false,adaptiveThreshold,emptyHits=false,partialInjection=false,partialAnswers,jevBudget=1000,companionMode,group=false,endDuringJev=false,endBeforeVector=false,stopDuringJev=false,readingMode}={}) {
+function harness({mode='all',enabled=true,vectors=true,responses=[1],decisions,failures=0,sizeFailures=0,failAt=0,entries=raw,chatText='lantern',extraVectors=false,strategy=0,wiBudget=10000,scores={},receiptMode=false,adaptiveThreshold,emptyHits=false,partialInjection=false,partialAnswers,jevBudget=1000,companionMode,group=false,endDuringJev=false,endBeforeVector=false,stopDuringJev=false,readingMode,selectedWorlds}={}) {
     const listeners=new Map();
     const counters={jev:0,vector:0,preview:0,sorted:0,abort:0,stop:0,popup:0,domWrites:0,token:0};
     const events=new Proxy({}, {get:(_,key)=>key});
@@ -65,7 +65,7 @@ function harness({mode='all',enabled=true,vectors=true,responses=[1],decisions,f
         characters:[{avatar:'avatar.png'},{avatar:'other.png'}],this_chid:0,getCurrentChatId:()=>chatId,getContext:()=>ctx,
         getTokenCountAsync:async s=>{counters.token++;return s.length;},getRequestHeaders:()=>({}),getMaxContextSize:()=>10000,world_info_character_strategy:strategy,world_info_insertion_strategy:{evenly:0,character_first:1,global_first:2},
         getCharacterCardFields:()=>({}),world_info:{},getCharaFilename:()=> 'avatar',world_info_budget:100,world_info_budget_cap:0,world_info_include_names:false,
-        stloWorldInfo:{}, user_avatar:'test-persona.png', worldInfoCache:books,world_names:[...books.keys()],selected_world_info:[...books.keys()],power_user:{},METADATA_KEY:'world',
+        stloWorldInfo:{}, user_avatar:'test-persona.png', worldInfoCache:books,world_names:[...books.keys()],selected_world_info:selectedWorlds??[...books.keys()],power_user:{},METADATA_KEY:'world',
         translate:t=>t,console:{warn(){},error(){},info(){},debug(){}},toastr:{error(){}},
         stopGeneration(){counters.stop++;void eventSource.emit(events.GENERATION_STOPPED);},
         getSortedEntries:async()=>{
@@ -80,7 +80,7 @@ function harness({mode='all',enabled=true,vectors=true,responses=[1],decisions,f
         checkWorldInfo:async()=>{
             counters.preview++;
             const entries=await sandbox.getSortedEntries();
-            const matches=entries.filter(e=>e.constant||(!emptyHits&&(e.uid===2&&e.world==='A'||force.has(recall.jevEntryKey(e))))||e.world==='C');
+            const matches=entries.filter(e=>e.constant||(!emptyHits&&(e.uid===2&&e.world==='A'||e.nativeMatch||force.has(recall.jevEntryKey(e))))||e.world==='C');
             ctx.extensionPrompts.note.value='preview-modified';
             ctx.chatMetadata.timedWorldInfo={sticky:{preview:1}};
             await eventSource.emit(events.WORLDINFO_SCAN_DONE,{new:{all:matches},activated:{entries:new Map()},state:{next:0}});
@@ -147,7 +147,7 @@ function harness({mode='all',enabled=true,vectors=true,responses=[1],decisions,f
         const active=new Map();
         let used=0, overflow=false;
         for(const e of entries) {
-            if(e.disable||!(e.content.startsWith('@@activate')||e.constant||e.world==='C'||force.has(recall.jevEntryKey(e)))) continue;
+            if(e.disable||!(e.content.startsWith('@@activate')||e.constant||e.nativeMatch||e.world==='C'||force.has(recall.jevEntryKey(e)))) continue;
             const copy={...e,content:e.content.replace(/^@@activate\n/,''), decorators:e.content.startsWith('@@activate\n')?['@@activate']:[]};
             const cost=copy.content.length+1;
             if(!copy.ignoreBudget && (overflow||used+cost>wiBudget)) {overflow=true;continue;}
@@ -308,6 +308,51 @@ test('character Jev choice is independent of other characters and book settings'
     off.setChoice('avatar.png','off');
     await off.generate();
     assert.equal(off.counters.jev,0);
+});
+
+test('character-level Jev uses the current chat-only lorebook without a character or global book link', async()=>{
+    for (const mode of ['all','filtered','adaptive']) {
+        const entries=[entry('A',2,'Harbor lantern memory',{source:'chatLore'})];
+        const h=harness({mode,entries,selectedWorlds:[],vectors:false});
+        h.ctx.chatMetadata.world='A';
+        await h.generate();
+        assert.equal(h.counters.jev,1,mode);
+        assert.deepEqual(h.activated().map(e=>e.world),['A'],mode);
+        assert.equal(h.report().injected,1,mode);
+        await h.end();
+
+        // A different room with no linked book never borrows the first room's lore.
+        await h.changeChat('chat2');
+        delete h.ctx.chatMetadata.world;
+        entries.length=0;
+        await h.generate();
+        assert.equal(h.counters.jev,1,mode);
+        assert.equal(h.activated().length,0,mode);
+        await h.end();
+
+        // A second room's independent book follows the same character switch.
+        await h.changeChat('chat3');
+        h.ctx.chatMetadata.world='B';
+        entries.push(entry('B',2,'Garden lantern memory',{source:'chatLore',nativeMatch:true}));
+        await h.generate();
+        assert.equal(h.counters.jev,2,mode);
+        assert.deepEqual(h.activated().map(e=>e.world),['B'],mode);
+        await h.end();
+
+        h.books.get('B').sloth_lo.jevExclude=true;
+        const excluded=await h.generate();
+        assert.equal(h.counters.jev,2,mode);
+        assert.deepEqual(h.activated().map(e=>e.world),['B'],mode);
+        assert.ok(excluded.every(e=>!e.content.startsWith('@@activate')),mode);
+        await h.end();
+
+        h.books.get('B').sloth_lo.jevExclude=false;
+        h.setChoice('avatar.png','off');
+        const disabled=await h.generate();
+        assert.equal(h.counters.jev,2,mode);
+        assert.deepEqual(h.activated().map(e=>e.world),['B'],mode);
+        assert.ok(disabled.every(e=>!e.content.startsWith('@@activate')),mode);
+    }
 });
 
 test('unset single characters are off even if books have legacy opt-ins', async()=>{
