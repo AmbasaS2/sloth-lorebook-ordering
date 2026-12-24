@@ -14,6 +14,10 @@ Select the question mark at the top for help with the current tab.
 
 창 위쪽의 물음표를 누르면 현재 탭의 사용법을 볼 수 있습니다.
 
+Close dismisses the window immediately when there are no unsaved changes. Otherwise choose Save and close, Close without saving, or Keep editing. If saving fails, the window stays open.
+
+닫기를 누르면 변경 사항이 없을 때 바로 닫힙니다. 저장하지 않은 변경 사항이 있다면 저장 후 닫기, 저장 없이 닫기, 계속 편집 중 선택할 수 있습니다. 저장에 실패하면 창은 닫히지 않습니다.
+
 ## Installation / 설치
 
 Paste the URL into SillyTavern's extension installer, install and reload.

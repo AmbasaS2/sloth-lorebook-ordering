@@ -863,12 +863,43 @@ try{
        assert.equal(await budget.locator('.stlo-book-card').count(),1);
        assert.equal(await budget.locator('.stlo-manager-add').isEnabled(),true);
        await fill();
-       await dialog.locator('.popup-button-ok').click();
-       const discard=page.locator('dialog[open].stlo-popup-compact').last();
-       await discard.locator('.popup-button-cancel').click();
+       const closeButton=dialog.locator('.popup-button-ok');
+       const closePrompt=page.locator('dialog[open].stlo-close-prompt');
+       const saveAndClose=closePrompt.locator('.popup-button-ok');
+       const discardAndClose=closePrompt.locator('.popup-button-cancel');
+       const keepEditing=closePrompt.locator('.stlo-close-keep');
+       assert.equal(await closeButton.innerText(),'Close');
+       await closeButton.click();
+       await closePrompt.waitFor({state:'visible'});
+       assert.equal(await saveAndClose.innerText(),'Save and close');
+       assert.equal(await discardAndClose.innerText(),'Close without saving');
+       assert.equal(await keepEditing.innerText(),'Keep editing');
+       const checkCloseLayout=async()=>{
+         const layout=await closePrompt.evaluate(el=>{
+           const rect=selector=>el.querySelector(selector).getBoundingClientRect();
+           const a=rect('.popup-button-ok'),b=rect('.popup-button-cancel'),c=rect('.stlo-close-keep'),dialog=el.getBoundingClientRect();
+           const style=getComputedStyle(el.querySelector('.stlo-close-keep'));
+           return Math.abs(a.top-b.top)<=2 && a.right<=b.left+1 && c.top>=Math.max(a.bottom,b.bottom)-1 &&
+             c.left<=a.left+2 && c.right>=b.right-2 && c.height>=30 && style.backgroundColor==='rgba(0, 0, 0, 0)' &&
+             parseFloat(style.borderTopWidth)===0 && dialog.left>=-1 && dialog.right<=innerWidth+1;
+         });
+         assert.ok(layout,'close prompt has two side-by-side actions and a text-only third action');
+       };
+       await checkCloseLayout();
+       const originalViewport=page.viewportSize();
+       await page.setViewportSize({width:1280,height:900});
+       await checkCloseLayout();
+       await page.setViewportSize(originalViewport);
+       await keepEditing.click();
+       await closePrompt.waitFor({state:'hidden'});
        assert.equal(await priority.inputValue(),'4');
-       await dialog.locator('.popup-button-ok').click();
-       await discard.locator('.popup-button-ok').click();
+       await closeButton.click();
+       await closePrompt.waitFor({state:'visible'});
+       await page.keyboard.press('Escape');
+       await closePrompt.waitFor({state:'hidden'});
+       assert.equal(await priority.inputValue(),'4','Escape must keep edits');
+       await closeButton.click();
+       await discardAndClose.click();
        await dialog.waitFor({state:'hidden'});
        await pause(1200);
        assert.equal(JSON.stringify(stlo()),baseline,'discard changed settings');
@@ -879,15 +910,25 @@ try{
        await priority.fill('8');
        await dialog.locator('.stlo-footer-save').click();
        assert.equal(await priority.evaluate(input=>input.validity.rangeOverflow),true);
+       await closeButton.click();
+       await saveAndClose.click();
+       await closePrompt.waitFor({state:'hidden'});
+       await page.waitForFunction(()=>!document.querySelector('dialog[open] .stlo-footer-save')?.disabled);
+       assert.equal(await dialog.isVisible(),true,'invalid settings must keep the manager open');
+       assert.equal(await priority.evaluate(input=>input.validity.rangeOverflow),true);
        assert.equal(digest(bookPath),before[0],'invalid priority changed the lorebook');
+       assert.equal(JSON.stringify(stlo()),baseline,'invalid settings changed shared settings');
        await priority.fill('4');
-       await dialog.locator('.stlo-footer-save').click();
-       await dialog.locator('.stlo-footer-save').waitFor({state:'visible'});
+       await closeButton.click();
+       await saveAndClose.click();
+       await dialog.waitFor({state:'hidden'});
        for(let n=0;n<50&&(read(bookPath).sloth_lo.budgetMode!=='percentage_budget'||stlo().jevBudget!==3210);n++)await pause(200);
+       await open();
        const savedBook=read(bookPath);
        assert.deepEqual(savedBook,{...originalBook,sloth_lo:{...originalBook.sloth_lo,priority:4,budgetMode:'percentage_budget',budget:50,randomTrim:true,alwaysOnPolicy:'exempt',jevReadingMode:'summary'}});
-       // The shared footer commits both tabs; an invalid budget commits neither.
+       // Save and close commits both tabs through the shared footer path; an invalid budget commits neither.
        await page.locator('#stlo-tab-jev').click();
+       await jev.locator('#stlo-jev-shared > summary').click();
        assert.equal(await jev.locator('#stlo-jev-budget').inputValue(),'3210');
        assert.equal(await jev.locator('#stlo-jev-global-choice').isChecked(),false);
        for(let n=0;n<30&&stlo().jevBudget!==3210;n++)await pause(200);
@@ -902,6 +943,7 @@ try{
        assert.equal(saved.jevOptions.partialInjection,true);
        await dialog.locator('.popup-button-ok').click();
        await dialog.waitFor({state:'hidden'});
+       assert.equal(await closePrompt.count(),0,'clean close must not prompt');
        await openPage();
        await open();
        assert.equal(await priority.inputValue(),'4');

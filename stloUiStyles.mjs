@@ -712,4 +712,26 @@ export const popupStyles = `
         .popup:is(.stlo-settings-popup,.stlo-popup-shell) .popup-controls :is(.popup-button-ok,.popup-button-cancel,.popup-button-close) :is(i,span) {
             color:inherit !important;
         }
+        .popup.stlo-close-prompt .popup-controls {
+            display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; width:100%;
+        }
+        .popup.stlo-close-prompt .popup-controls :is(.popup-button-ok,.popup-button-cancel) {
+            box-sizing:border-box; width:100%; min-width:0; min-height:36px; margin:0; padding:6px 8px;
+            white-space:normal; overflow-wrap:anywhere; text-align:center; line-height:1.3;
+        }
+        .popup.stlo-close-prompt .popup-controls .popup-button-ok {
+            background:color-mix(in srgb,var(--SmartThemeBodyColor,currentColor) 16%,var(--SmartThemeBlurTintColor,transparent)) !important;
+            font-weight:600;
+        }
+        .popup.stlo-close-prompt .popup-controls .stlo-close-keep {
+            grid-column:1/-1; box-sizing:border-box; width:100%; min-height:36px; margin:0; padding:7px 8px;
+            border:0 !important; background:transparent !important; box-shadow:none !important; filter:none;
+            color:inherit !important; text-align:center; font-size:.9em; font-weight:400; cursor:pointer;
+        }
+        .popup.stlo-close-prompt .popup-controls .stlo-close-keep:is(:hover,:focus-visible) {
+            text-decoration:underline;
+        }
+        .popup.stlo-close-prompt .popup-controls .stlo-close-keep:focus-visible {
+            outline:2px solid currentColor; outline-offset:-2px;
+        }
 `;

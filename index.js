@@ -15,7 +15,7 @@ import * as stloWorldInfo from '../../../world-info.js';
 import { power_user } from '../../../power-user.js';
 import { user_avatar } from '../../../personas.js';
 import { NOTE_MODULE_NAME } from '../../../authors-note.js';
-import { POPUP_TYPE, Popup } from '../../../popup.js';
+import { POPUP_RESULT, POPUP_TYPE, Popup } from '../../../popup.js';
 import { addLocaleData, getCurrentLocale, translate, t, applyLocale } from '../../../i18n.js';
 import { readSecretState } from '../../../secrets.js';
 import { SlashCommand } from '../../../slash-commands/SlashCommand.js';
@@ -1705,26 +1705,41 @@ async function openStloSettings(initialTab = 'budget', worldName = null) {
         const pending = pendingViews();
         footerSave.disabled = footerSaving || recommendationBusy || !pending.length || pending.some(([, handle]) => !handle.canSave?.());
     }
-    footerSave.addEventListener('click', async () => {
-        if (footerSave.disabled || footerSaving || recommendationBusy) return;
+    async function savePendingSettings() {
+        if (footerSaving || recommendationBusy) return false;
+        const pending = pendingViews();
+        if (!pending.length) return true;
+        if (pending.some(([, handle]) => !handle.canSave?.())) {
+            if (closePrompt) toastr.warning(translate('Check your settings before saving.', 'sloth_lo.tabs.saveBlocked'), slothToastTitle());
+            return false;
+        }
         if(stagedRecommendation && !sameRecommendedPlan(stagedRecommendation,currentRecommendation())) {
-            toastr.warning(recommendText("Context, chat or assigned books changed. Reopen the manager and review recommendations again.","changed"),slothToastTitle()); return;
+            toastr.warning(recommendText("Context, chat or assigned books changed. Reopen the manager and review recommendations again.","changed"),slothToastTitle()); return false;
         }
         const previousTab = currentTab;
         footerSaving = true;
         syncFooter();
         try {
-            for (const [key, handle] of pendingViews()) {
+            for (const [key, handle] of pending) {
                 showTab(key);
-                if (await handle.save() !== true) return;
+                if (await handle.save() !== true) return false;
             }
+            if (pendingViews().length) return false;
             stagedRecommendation=null;
             showTab(previousTab);
             toastr.success(translate('Settings saved.', 'sloth_lo.jev.settingsSaved'), slothToastTitle());
+            return true;
+        } catch (error) {
+            console.error('🦥 STLO', 'Could not save settings', error);
+            toastr.error(translate('Save Error', 'sloth_lo.settings.saveError.title'), slothToastTitle());
+            return false;
         } finally {
             footerSaving = false;
             syncFooter();
         }
+    }
+    footerSave.addEventListener('click', () => {
+        if (!footerSave.disabled && !closePrompt) void savePendingSettings();
     });
 
     const recommendText=(fallback,key)=>translate(fallback,"sloth_lo.recommended."+key);
@@ -1905,22 +1920,36 @@ async function openStloSettings(initialTab = 'budget', worldName = null) {
 
     mountSlothDebugPanel(headerActions, slothDebug, {getPopup:()=>({Popup,POPUP_TYPE}),getLocale:()=>getCurrentLocale(),iconOnly:true});
     const popup = new Popup(root, POPUP_TYPE.TEXT, '', {
-        okButton: translate('Close without saving', 'sloth_lo.tabs.closeWithoutSave'),
+        okButton: translate('Close', 'sloth_lo.tabs.close'),
         leftAlign: true,
         allowVerticalScrolling: true,
         async onClosing() {
             const budget = views.get('budget').handle;
             const jev = views.get('jev').handle;
             if (footerSaving || recommendationBusy || closePrompt || budget?.isBusy?.() || jev?.isBusy?.()) return false;
-            if (!budget?.hasUnsavedChanges?.() && !jev?.isDirty?.()) return true;
+            if (!pendingViews().length) return true;
             closePrompt = true;
+            disposeHelp?.hide();
             try {
-                const message = reportNode(null, 'p', 'stlo-confirm-panel', translate('Discard unsaved changes in this window?', 'sloth_lo.tabs.discard'));
-                const result = await markStloPopup(new Popup(message, POPUP_TYPE.CONFIRM, '', {
-                    okButton: translate('Discard changes', 'sloth_lo.tabs.discardButton'),
-                    cancelButton: translate('Keep editing', 'sloth_lo.tabs.keepEditing'),
-                }), 'compact').show();
-                return result === 1 || result === true;
+                const message = reportNode(null, 'div', 'stlo-confirm-panel');
+                reportNode(message, 'h3', '', translate('There are unsaved changes.', 'sloth_lo.tabs.unsavedChanges'));
+                reportNode(message, 'p', '', translate('Would you like to save your changes?', 'sloth_lo.tabs.saveChangesQuestion'));
+                const confirmation = markStloPopup(new Popup(message, POPUP_TYPE.CONFIRM, '', {
+                    okButton: translate('Save and close', 'sloth_lo.tabs.saveAndClose'),
+                    cancelButton: translate('Close without saving', 'sloth_lo.tabs.closeWithoutSave'),
+                    defaultResult: POPUP_RESULT.CUSTOM1,
+                    customButtons: [{
+                        text: translate('Keep editing', 'sloth_lo.tabs.keepEditing'),
+                        result: POPUP_RESULT.CUSTOM1,
+                        classes: ['stlo-close-keep'],
+                        appendAtEnd: true,
+                    }],
+                }), 'compact');
+                confirmation.dlg.classList.add('stlo-close-prompt');
+                confirmation.dlg.querySelector('.stlo-close-keep')?.setAttribute('role', 'button');
+                const result = await confirmation.show();
+                if (result === POPUP_RESULT.AFFIRMATIVE) return await savePendingSettings();
+                return result === POPUP_RESULT.NEGATIVE;
             } finally {
                 closePrompt = false;
             }
