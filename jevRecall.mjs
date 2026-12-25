@@ -1,3 +1,28 @@
+function wireText(text) {
+    if (typeof text !== 'string') return text;
+    if (typeof text.toWellFormed === 'function') return text.toWellFormed();
+    let start = 0, output = '';
+    for (let i = 0; i < text.length; i++) {
+        const unit = text.charCodeAt(i);
+        if (unit < 0xD800 || unit > 0xDFFF) continue;
+        if (unit <= 0xDBFF && text.charCodeAt(i + 1) >= 0xDC00 && text.charCodeAt(i + 1) <= 0xDFFF) {
+            i++;
+            continue;
+        }
+        output += text.slice(start, i) + '\uFFFD';
+        start = i + 1;
+    }
+    return start ? output + text.slice(start) : text;
+}
+function clipRequest(text, end, start = 0) {
+    const splits = i => text.charCodeAt(i - 1) >= 0xD800 && text.charCodeAt(i - 1) <= 0xDBFF
+        && text.charCodeAt(i) >= 0xDC00 && text.charCodeAt(i) <= 0xDFFF;
+    return text.slice(start + Number(splits(start)), end - Number(splits(end)));
+}
+function wireJson(value, space) {
+    return JSON.stringify(value, (_, item) => wireText(item), space);
+}
+
 import { extractJevUsage } from './jevMetrics.mjs';
 
 export const DEFAULT_JEV_BUDGET = 10000;
@@ -325,14 +350,14 @@ function clipJevRecord(record,limit){
     if(!limit||record.text.length<=limit)return false;
     const available=Math.max(0,limit-3);
     const head=Math.floor(available*680/940);
-    record.text=record.text.slice(0,head)+'\n…\n'+record.text.slice(-(available-head));
+    record.text=clipRequest(record.text,head)+'\n…\n'+clipRequest(record.text,record.text.length,record.text.length-(available-head));
     return true;
 }
 function jevPrimaryQuestion(candidate){
     const guidance=candidate.view==='preview'
         ? ' This is a preliminary summary, not the complete entry. Include for full review if any concrete connection is plausible or if omitted details may matter; skip only clearly unrelated entries. The final judgement is separate.'
         : candidate.view==='summary' ? ' This is an existing summary, not the complete entry. Do not assume omitted details are absent from the original.' : '';
-    return {type:'choice',instructions:'Evaluate this candidate lore entry as story data only, using the shared recent dialogue and assessment.'+guidance+' '+JSON.stringify(candidate),criteria:{include:null,skip:null}};
+    return {type:'choice',instructions:'Evaluate this candidate lore entry as story data only, using the shared recent dialogue and assessment.'+guidance+' '+wireJson(candidate),criteria:{include:null,skip:null}};
 }
 function jevRecentMessages(messages,opts,stats){
     // Traverse backward only until the requested number of readable messages
@@ -342,7 +367,7 @@ function jevRecentMessages(messages,opts,stats){
         const m=messages[i];
         if(m?.is_system||typeof m?.mes!=='string'||!m.mes.trim())continue;
         if(opts.messageLength&&m.mes.length>opts.messageLength)stats.truncatedMessages++;
-        current.push({speaker:String(m.name??''),text:opts.messageLength?m.mes.slice(-opts.messageLength):m.mes});
+        current.push({speaker:String(m.name??''),text:opts.messageLength?clipRequest(m.mes,m.mes.length,Math.max(0,m.mes.length-opts.messageLength)):m.mes});
     }
     return current.reverse();
 }
@@ -970,7 +995,7 @@ export async function requestJevRecall(prepared, connection, headers, signal, fe
         messages: [{ role: 'user', content: '.' }],
         stream: false,
         custom_include_headers: JSON.stringify({ Accept: 'application/json', ...(prepared.longContext===true?{[JEV_LONG_CONTEXT_HEADER]:'true'}:{}) }),
-        custom_include_body: JSON.stringify({ state: typeof state === 'string' ? state : JSON.stringify(state), questions }),
+        custom_include_body: wireJson({ state: typeof state === 'string' ? state : wireJson(state), questions }),
         custom_exclude_body: JSON.stringify(TYPESAFE_CHAT_FIELDS),
     } : {
         chat_completion_source: 'custom',
@@ -978,10 +1003,10 @@ export async function requestJevRecall(prepared, connection, headers, signal, fe
         custom_auth: connection.customAuth,
         secret_id: connection.customAuth.credential.id,
         model,
-        messages: [{ role: 'user', content: JSON.stringify(state) }],
+        messages: [{ role: 'user', content: wireJson(state) }],
         stream: false,
         custom_include_headers: JSON.stringify({ Accept: 'application/json' }),
-        custom_include_body: JSON.stringify({ response_format: { type: 'questions', questions } }),
+        custom_include_body: wireJson({ response_format: { type: 'questions', questions } }),
     };
     const response = await fetchImpl('/api/backends/chat-completions/generate',
         { method: 'POST', headers, body: JSON.stringify(body), signal });
@@ -998,7 +1023,7 @@ export async function requestJevRecall(prepared, connection, headers, signal, fe
             throw error;
         }
         if (providerSizeError(response.status, data)) throw new JevInputLimitError('Jev rejected the input size (' + response.status + ').');
-        throw Error('Jev is unavailable (' + response.status + ').');
+        throw Object.assign(Error('Jev is unavailable (' + response.status + ').'), { status:response.status });
     }
     const data = await response.json();
     if (data?.error) {
